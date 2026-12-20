@@ -1,9 +1,9 @@
 """Prepare a camera-aligned, layered walk from Apple's full SHARP prediction."""
-from functools import lru_cache
 import ctypes
 import io
 import math
-import os
+import threading
+import time
 from pathlib import Path
 import tempfile
 
@@ -12,23 +12,55 @@ import numpy as np
 from PIL import Image, ImageCms, ImageOps
 import torch
 
-from sharp.models import PredictorParams, create_predictor
-from sharp.utils.gaussians import compose_covariance_matrices
-from sharp_checkpoint import NAME, fetch, stream_sha256
+from sharp_inference import infer, predictor, release
+from sharp.utils.gaussians import Gaussians3D, compose_covariance_matrices
+from sharp_checkpoint import stream_sha256
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
-@lru_cache(maxsize=1)
-def predictor():
-    torch.set_num_threads(min(6, os.cpu_count() or 1))
-    checkpoint = fetch(ROOT / "models" / NAME)
-    # Avoid allocating a second copy of the 2.81 GB checkpoint in Docker.
-    with torch.device("meta"):
-        model = create_predictor(PredictorParams())
-    state = torch.load(checkpoint, weights_only=True, map_location="cpu", mmap=True)
-    model.load_state_dict(state, assign=True)
-    return model.eval()
+_cpu_lock = threading.Lock()
+_failed = set()
+
+
+def metal_predict(pixels, ratio):
+    # Only numerical arrays pass through this private, short-lived mount.
+    with tempfile.TemporaryDirectory(prefix="job-", dir="/metal") as job:
+        folder = Path(job)
+        np.savez(folder / "pending-input.npz", pixels=pixels.numpy(), ratio=ratio)
+        (folder / "pending-input.npz").replace(folder / "input.npz")
+        deadline = time.monotonic() + 255
+        while not (folder / "result.npz").is_file():
+            if (folder / "failed").exists() or time.monotonic() > deadline:
+                raise RuntimeError("The Metal helper stopped or timed out")
+            time.sleep(.15)
+        with np.load(folder / "result.npz", allow_pickle=False) as data:
+            return Gaussians3D(*(torch.from_numpy(data[f"arr_{i}"]) for i in range(5)))
+
+
+def active_device(device):
+    return "cpu" if device in _failed else device
+
+
+def dispatch(device, pixels, ratio):
+    if active_device(device) != "cpu":
+        try:
+            if device == "mps":
+                return metal_predict(pixels, ratio)
+            with torch.cuda.device(device):
+                return infer(device, pixels, ratio)
+        except (RuntimeError, ValueError, OSError, AssertionError, MemoryError) as error:
+            print(f"{device} failed ({error}). Retrying full SHARP on CPU.", flush=True)
+            _failed.add(device)
+            release(device)
+        if device.startswith("cuda"):
+            try:
+                with torch.cuda.device(device):
+                    torch.cuda.empty_cache()
+            except (RuntimeError, AssertionError):
+                pass
+    with _cpu_lock:
+        return infer("cpu", pixels, ratio)
 
 
 def read_source(path, key):
@@ -53,16 +85,13 @@ def read_source(path, key):
 
 
 @torch.inference_mode()
-def predict(photo, focal):
+def predict(photo, focal, device="cpu"):
     # Same input and disparity convention as sharp.cli.predict.predict_image.
     # Rasterize directly in the capture camera before the world transform.
     image = torch.from_numpy(np.array(photo)).permute(2, 0, 1).float().div_(255)
     pixels = torch.nn.functional.interpolate(image[None], (1536, 1536), mode="bilinear", align_corners=True)
     del image
-    gaussians = predictor()(pixels, torch.tensor([focal / photo.width]))
-    if not all(torch.isfinite(v).all() for v in gaussians):
-        raise ValueError("SHARP returned invalid coordinates")
-    return gaussians
+    return dispatch(device, pixels, focal / photo.width)
 
 
 def rasterize(g, width, height):
@@ -209,16 +238,16 @@ def layers_for_walk(render, photo, focal):
     return [back, front], [plate, rgb]
 
 
-def build_volume(source, key, target, progress):
+def build_volume(source, key, target, progress, device="cpu"):
     from volume_export import write_volume
     photo, focal = read_source(source, key)
     scale = min(1., 1280 / max(photo.size))
     if min(photo.size) * scale < 32:
         raise ValueError("Choose a less extreme aspect ratio.")
     progress("model")
-    predictor()
+    predictor("cpu")
     progress("building")
-    gaussians = predict(photo, focal)
+    gaussians = predict(photo, focal, device)
     progress("projecting")
     render = rasterize(gaussians, round(photo.width * scale), round(photo.height * scale))
     layers, images = layers_for_walk(render, photo, focal)

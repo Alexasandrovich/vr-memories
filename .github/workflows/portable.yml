@@ -11,6 +11,7 @@ on:
       - docs/volume-*.js
       - docs/vendor/meshopt-encoder.js
       - tests/portable_smoke.py
+      - tests/test_album_hardware.py
       - .github/workflows/portable.yml
 
 permissions:
@@ -35,6 +36,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: docker build -f docker/Portable.Dockerfile -t album:test .
+      - name: Verify the scheduler and fallback policy
+        run: docker run --rm -v "$PWD/tests:/app/tests:ro" album:test python -m unittest discover -s tests -p '*album*.py'
       - name: Run the complete SHARP pipeline on a public example
         run: |
           docker run --rm -v "$PWD/docs/canyon:/photos:ro" \
@@ -48,6 +51,28 @@ jobs:
           tag="$IMAGE:portable-$GITHUB_SHA-${{ matrix.arch }}"
           docker tag album:test "$tag"
           docker push "$tag"
+
+  cuda:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build --build-arg ACCELERATOR=cuda -f docker/Portable.Dockerfile -t album:cuda .
+      - name: Verify CUDA build and CPU fallback without a physical GPU
+        run: |
+          docker run --rm -v "$PWD/tests:/app/tests:ro" album:cuda python -m unittest discover -s tests -p '*album*.py'
+          docker run --rm -e VR_BACKEND=cuda -v "$PWD/docs/canyon:/photos:ro" \
+            -v "$PWD/tests/portable_smoke.py:/smoke.py:ro" album:cuda python /smoke.py
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - run: |
+          docker tag album:cuda "$IMAGE:portable-cuda-$GITHUB_SHA"
+          docker push "$IMAGE:portable-cuda-$GITHUB_SHA"
+          docker tag album:cuda "$IMAGE:portable-cuda"
+          docker push "$IMAGE:portable-cuda"
 
   publish:
     needs: verify

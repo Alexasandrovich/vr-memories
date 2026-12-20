@@ -1,4 +1,4 @@
-"""A local photo catalogue, thumbnail service and one-at-a-time GPU build queue."""
+"""A local photo catalogue, thumbnail service and device-aware build queue."""
 from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
 from sharp_checkpoint import stream_sha256
@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import re
+from queue import SimpleQueue
 import secrets
 import subprocess
 import sys
@@ -29,12 +30,20 @@ def build_command(mode, digest):
 
 
 class PhotoAlbum:
-    def __init__(self, folder, output, portable=False):
+    def __init__(self, folder, output, portable=False, devices=None):
         self.portable = portable
         self.folder = folder.resolve()
         self.output = output
         self.lock = threading.RLock()
-        self.worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="album")
+        if portable and devices is None:
+            from album_hardware import detect
+            devices = detect()
+        devices = devices if portable and devices else ["cpu"]
+        self.devices = SimpleQueue()
+        for device in devices:
+            self.devices.put(device)
+        self.capacity = len(devices)
+        self.worker = ThreadPoolExecutor(max_workers=self.capacity, thread_name_prefix="album")
         self.paths = {}
         self.jobs = {}
         self.known = {}
@@ -127,17 +136,27 @@ class PhotoAlbum:
             return self.status(key)
 
     def prepare_all(self):
-        # Keep at most one background request ahead of an interactive choice.
-        for item in self.catalog()["photos"]:
-            key = item["id"]
-            if self.prepared_volume(key):
-                continue
-            try:
-                self.select(key)
-                while self.status(key)["state"] not in ("ready", "error"):
-                    time.sleep(.5)
-            except KeyError:
-                continue
+        # Keep no more than one batch in flight. Never enqueue a whole
+        # directory in front of a photo chosen from inside the headset.
+        active = set()
+        keys = iter(dict.fromkeys(item["id"] for item in self.catalog()["photos"]))
+        exhausted = False
+        while not exhausted or active:
+            while not exhausted and len(active) < self.capacity:
+                key = next(keys, None)
+                if key is None:
+                    exhausted = True
+                    break
+                if self.prepared_volume(key):
+                    continue
+                try:
+                    self.select(key)
+                    active.add(key)
+                except KeyError:
+                    continue
+            if active:
+                time.sleep(.25)
+                active = {k for k in active if self.status(k)["state"] not in ("ready", "error")}
         print("Background preparation finished. Reopen the album for updated 3D badges.", flush=True)
 
     def update(self,key,**data):
@@ -148,9 +167,16 @@ class PhotoAlbum:
         try:
             if self.portable:
                 self.update(key, state="model")
-                from sharp_volume import build_volume
+                from sharp_volume import build_volume, active_device
                 target = self.output / "sharp-walk-v1" / (key + ".glb")
-                build_volume(self.photo(key), key, target, lambda stage: self.update(key, state=stage))
+                device = self.devices.get()
+                try:
+                    started = time.monotonic()
+                    print(f"Preparing {key[:10]} on {active_device(device)}", flush=True)
+                    build_volume(self.photo(key), key, target, lambda stage: self.update(key, state=stage), device)
+                    print(f"Scene ready on {active_device(device)} in {time.monotonic()-started:.1f}s", flush=True)
+                finally:
+                    self.devices.put(device)
                 self.update(key, state="ready", volume=True)
                 return
             self.update(key,state="checking")

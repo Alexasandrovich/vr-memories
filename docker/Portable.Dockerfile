@@ -9,9 +9,14 @@ WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends openssl libgomp1 ca-certificates && rm -rf /var/lib/apt/lists/*
 RUN pip install numpy==2.2.6 Pillow==11.3.0 scipy==1.15.3 plyfile==1.1.3 opencv-python-headless==4.12.0.88
 ARG TARGETARCH
-RUN if [ "$TARGETARCH" = amd64 ]; then \
+ARG ACCELERATOR=cpu
+RUN if [ "$ACCELERATOR" = cuda ]; then \
+        test "$TARGETARCH" = amd64 && pip install torch==2.8.0 torchvision==0.23.0; \
+    elif [ "$TARGETARCH" = amd64 ]; then \
         pip install torch==2.6.0+cpu torchvision==0.21.0+cpu --extra-index-url https://download.pytorch.org/whl/cpu; \
     else pip install torch==2.6.0 torchvision==0.21.0; fi && pip install timm==1.0.22
+RUN if [ "$ACCELERATOR" = cuda ]; then python -c "import torch; assert torch.version.cuda"; fi
+LABEL io.vr-memories.hardware="1"
 COPY vendor-sharp /app/vendor-sharp
 RUN python -c "from sharp.models import PredictorParams, create_predictor"
 COPY --from=raster /splat.so /app/splat.so
