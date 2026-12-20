@@ -5,7 +5,13 @@ const api = space + '/gradio_api';
 const maxScene = 160 * 1024 * 1024;
 
 async function checked(url, options) {
-  const response = await fetch(url, {...options, credentials:'omit', referrerPolicy:'no-referrer'});
+  let response;
+  try {
+    response = await fetch(url, {...options, credentials:'omit', referrerPolicy:'no-referrer'});
+  } catch (error) {
+    if (options.signal?.aborted) throw error;
+    throw new Error('Cannot reach the shared SHARP server. Check your connection and retry, or use the local album.');
+  }
   if (!response.ok) {
     if (response.status === 429) throw new Error('The shared SHARP queue is full. Please try again later.');
     throw new Error('The cloud service is unavailable (HTTP ' + response.status + '). Please retry.');

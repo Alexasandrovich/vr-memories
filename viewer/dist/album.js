@@ -3,14 +3,16 @@ import * as T from 'three';
 const W=1440,H=900,PAGE=6;
 const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const stages={
-  queued:'В очереди на RTX…', checking:'Проверяю сохранённую сцену…',
-  building:'RTX строит сцену из фотографии…', opening:'Открываю стереосцену…'
+  model:'Loading Apple SHARP. The first run downloads 2.81 GB on your computer…',
+  projecting:'Preparing the scene for your headset…',
+  queued:'Waiting for another photo…', checking:'Checking saved scenes…',
+  building:'Apple SHARP is building your scene…', opening:'Opening stereo view…'
 };
 
 async function api(path,options){
-  const response=await fetch('./album/'+path,{...options,signal:AbortSignal.timeout(20000)});
+  const response=await fetch('./album/'+path,{...options,signal:AbortSignal.timeout(path==='catalog'?120000:20000)});
   if(!response.ok){
-    const error=new Error(response.status===429?'Много попыток. Подождите минуту.':response.status===403?'Код не подошёл. Проверьте код на Mac.':'Не удалось получить ответ от альбома на Mac.');
+    const error=new Error(response.status===429?'Too many attempts. Wait a minute.':response.status===403?'Check the latest pairing code on your computer.':'Cannot reach the album. Check Wi-Fi and retry.');
     error.status=response.status;throw error;
   }
   return response.json();
@@ -25,7 +27,7 @@ export class PhotoGallery {
     this.canvas=document.createElement('canvas');this.canvas.width=W;this.canvas.height=H;
     this.ctx=this.canvas.getContext('2d',{alpha:false});
     this.dialog=document.createElement('dialog');this.dialog.className='album-dialog';
-    this.dialog.setAttribute('aria-label','Фотоальбом');
+    this.dialog.setAttribute('aria-label','Photo album');
     this.controls=document.createElement('div');this.controls.className='album-controls';
     this.dialog.append(this.canvas,this.controls);document.body.append(this.dialog);
     this.dialog.oncancel=e=>{e.preventDefault();this.close();};
@@ -48,7 +50,7 @@ export class PhotoGallery {
   async open(immersive){
     const ticket=++this.version;
     this.visible=true;this.opening=false;this.place=true;this.stickFocus=false;this.stickHeld=true;this.confirmHeld=true;this.immersive=immersive;
-    this.mode='loading';this.message='Загружаю фотографии…';this.hover=-1;
+    this.selected=null;this.mode='loading';this.message='Loading photos…';this.hover=-1;
     if(immersive)this.dialog.close();else if(!this.dialog.open)this.dialog.showModal();
     this.draw();
     try{
@@ -59,16 +61,16 @@ export class PhotoGallery {
       this.showPage();
     }catch(e){
       if(ticket!==this.version)return;
-      if(e.status===401){this.mode='pair';this.digits='';this.message='Откройте на Mac 127.0.0.1:8765/vr/album/code';this.draw();}
+      if(e.status===401){this.mode='pair';this.digits='';this.message=this.pairingHint;this.draw();}
       else this.error(e.message);
     }
   }
   async digit(key){
-    if(key==='Стереть'){this.digits=this.digits.slice(0,-1);this.draw();return;}
+    if(key==='Delete'){this.digits=this.digits.slice(0,-1);this.draw();return;}
     this.digits+=key;this.draw(false);
     if(this.digits.length!==6)return;
     const ticket=this.version;
-    const code=this.digits;this.mode='loading';this.message='Подключаю шлем…';this.draw();
+    const code=this.digits;this.mode='loading';this.message='Pairing…';this.draw();
     try{
       await api('pair',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code})});
       if(ticket===this.version)this.open(this.immersive);
@@ -96,35 +98,45 @@ export class PhotoGallery {
     this.draw();
   }
   async choose(photo){
-    this.focusPhoto=this.photos.findIndex(item=>item.id===photo.id);
+    this.focusPhoto=this.photos.indexOf(photo);
     const ticket=++this.version;
-    this.selected=photo;this.mode='progress';this.message='Отправляю выбор…';this.draw();
+    this.selected=photo;this.mode='progress';this.message='Selecting photo…';this.draw();
     try{
       if(photo.volume && this.onVolume){
-        this.message='Загружаю объём фотографии…';this.draw();
-        this.volumeDownload?.abort();
-        const download=new AbortController();this.volumeDownload=download;
-        try {
-          await this.onVolume(photo, download.signal, ()=>ticket===this.version);
-        } finally {
-          if(this.volumeDownload===download)this.volumeDownload=null;
-        }
-        if(ticket===this.version)this.close(true);
+        await this.openVolume(photo,ticket);
         return;
       }
       let job=await api('select',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:photo.id})});
       while(ticket===this.version){
-        if(job.state==='error'||job.state==='idle')throw Error(job.message||'Попробуйте выбрать фото ещё раз.');
+        if(job.state==='error'||job.state==='idle')throw Error(job.message||'Select the photo again.');
         if(job.state==='ready'){
-          photo.ready=true;this.opening=true;this.message=stages.opening;this.draw();
+          photo.ready=true;
+          if(job.volume && this.onVolume){
+            photo.volume=true;
+            await this.openVolume(photo,ticket);
+            return;
+          }
+          this.opening=true;this.message=stages.opening;this.draw();
           this.onScene(photo,job);return;
         }
-        this.message=stages[job.state]||'Подготавливаю сцену…';this.draw(false);
+        this.message=stages[job.state]||'Preparing scene…';this.draw(false);
         await pause(800);
         if(ticket!==this.version)return;
         job=await api('status/'+photo.id);
       }
     }catch(e){if(ticket===this.version)this.error(e.message);}
+  }
+  async openVolume(photo,ticket){
+    this.message='Loading your 3D photo…';this.draw();
+    this.volumeDownload?.abort();
+    const download=new AbortController();
+    this.volumeDownload=download;
+    try {
+      await this.onVolume(photo,download.signal,()=>ticket===this.version);
+    } finally {
+      if(this.volumeDownload===download)this.volumeDownload=null;
+    }
+    if(ticket===this.version)this.close(true);
   }
   draw(rebuild=true){
     const c=this.ctx;
@@ -138,12 +150,12 @@ export class PhotoGallery {
       c.fillStyle=i===this.hover?'#48564a':'#303c35';c.beginPath();c.roundRect(x,y,w,h,15);c.fill();
       if(!card)text(label,x+20,y+h*.65,29);
     };
-    text(this.name||'Фотоальбом',48,73,49);
-    button('Закрыть',1210,27,180,62,()=>this.close());
+    text(this.name||'Photo album',48,73,49);
+    button('Close',1210,27,180,62,()=>this.close());
     if(this.mode==='list'){
       const count=Math.ceil(this.photos.length/PAGE);
       const items=this.photos.slice(this.page*PAGE,(this.page+1)*PAGE);
-      if(!items.length)text('В папке пока нет поддерживаемых фотографий.',48,320,33);
+      if(!items.length)text('Add JPEG, PNG or WebP photos to this folder, then reopen the album.',48,320,33);
       items.forEach((photo,i)=>{
         const x=48+(i%3)*454,y=116+Math.floor(i/3)*307,w=434,h=286;
         button(photo.name,x,y,w,h,()=>this.choose(photo),true);
@@ -156,15 +168,15 @@ export class PhotoGallery {
         text(photo.name,x+14,y+h-17,26,'#f3f0e7',w-(photo.ready?90:28));
         if(photo.ready)text('3D',x+w-53,y+h-17,23,'#b9ddb5');
       });
-      if(this.page>0)button('Назад',48,762,170,66,()=>{this.page--;this.showPage();});
-      if(this.page+1<count)button('Дальше',1220,762,170,66,()=>{this.page++;this.showPage();});
+      if(this.page>0)button('Previous',48,762,170,66,()=>{this.page--;this.showPage();});
+      if(this.page+1<count)button('Next',1220,762,170,66,()=>{this.page++;this.showPage();});
       if(count)text((this.page+1)+' / '+count,646,807,31);
-      text('Луч и курок или стик и A/X. Боковая кнопка возвращает к фотографиям.',48,869,23,'#bbccbd');
+      text('Point and pull the trigger, or use a stick and A/X. Squeeze either grip to return.',48,869,23,'#bbccbd');
     }else if(this.mode==='pair'){
-      text('Введите код с Mac',48,176,42);
+      text('Enter the six-digit code',48,176,42);
       text(this.message,48,235,31);
       text(this.digits.padEnd(6,'·').split('').join('  '),48,327,55);
-      ['1','2','3','4','5','6','7','8','9','0','Стереть'].forEach((key,i)=>{
+      ['1','2','3','4','5','6','7','8','9','0','Delete'].forEach((key,i)=>{
         button(key,48+(i%4)*340,410+Math.floor(i/4)*120,300,94,()=>this.digit(key));
       });
     }else{
@@ -175,8 +187,8 @@ export class PhotoGallery {
       }
       if(this.selected)text(this.selected.name,48,615,36);
       text(this.message,48,this.selected?675:340,32);
-      if(this.selected)button('К фотографиям',48,760,286,72,()=>this.showPage());
-      if(this.mode==='error')button('Повторить',1000,760,270,72,()=>this.selected?this.choose(this.selected):this.open(this.immersive));
+      if(this.selected)button('Back to photos',48,760,286,72,()=>this.showPage());
+      if(this.mode==='error')button('Retry',1000,760,270,72,()=>this.selected?this.choose(this.selected):this.open(this.immersive));
     }
     const focused=this.mode==='list' && this.stickFocus ? 1+this.focusPhoto-this.page*PAGE : this.hover;
     if(focused>=0&&this.buttons[focused]){

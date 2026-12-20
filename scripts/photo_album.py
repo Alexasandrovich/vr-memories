@@ -29,7 +29,8 @@ def build_command(mode, digest):
 
 
 class PhotoAlbum:
-    def __init__(self, folder, output):
+    def __init__(self, folder, output, portable=False):
+        self.portable = portable
         self.folder = folder.resolve()
         self.output = output
         self.lock = threading.RLock()
@@ -57,7 +58,7 @@ class PhotoAlbum:
     def catalog(self):
         photos, paths = [], {}
         if not self.folder.is_dir():
-            raise FileNotFoundError("Папка альбома недоступна на Mac")
+            raise FileNotFoundError("The photo folder is unavailable")
         for path in sorted(self.folder.rglob("*"), key=lambda p:p.as_posix().casefold()):
             relative = path.relative_to(self.folder)
             if any(part.startswith(".") for part in relative.parts) or path.suffix.lower() not in FORMATS:
@@ -72,7 +73,8 @@ class PhotoAlbum:
             paths[key] = path
             with self.lock:
                 ready = self.jobs.get(key,self.known.get(key,{})).get("state") == "ready"
-            photos.append(dict(id=key, name=str(relative), ready=ready, volume=self.prepared_volume(key) is not None))
+            volume = self.prepared_volume(key) is not None
+            photos.append(dict(id=key, name=str(relative), ready=ready or volume, volume=volume))
         with self.lock:
             self.paths = paths
         return dict(name=self.folder.name, photos=photos)
@@ -87,8 +89,11 @@ class PhotoAlbum:
     def prepared_volume(self, key):
         if not re.fullmatch(r"[a-f0-9]{64}", key):
             return None
-        for directory in (self.output / "walk-v12", self.output.parent / ".local/automatic-volumes-v12",
-                          self.output.parent / "example/walks"):
+        directories = [self.output / "walk-v12", self.output.parent / ".local/automatic-volumes-v12",
+                       self.output.parent / "example/walks"]
+        if self.portable:
+            directories.append(self.output / "sharp-walk-v1")
+        for directory in directories:
             candidate = directory / (key + ".glb")
             if candidate.is_file() and not candidate.is_symlink():
                 return candidate
@@ -107,6 +112,8 @@ class PhotoAlbum:
             return out.getvalue()
 
     def status(self,key):
+        if self.portable and self.prepared_volume(key):
+            return {"state": "ready", "volume": True}
         with self.lock:
             return self.jobs.get(key,self.known.get(key,{"state":"idle"})).copy()
 
@@ -119,12 +126,33 @@ class PhotoAlbum:
                 self.worker.submit(self.build,key)
             return self.status(key)
 
+    def prepare_all(self):
+        # Keep at most one background request ahead of an interactive choice.
+        for item in self.catalog()["photos"]:
+            key = item["id"]
+            if self.prepared_volume(key):
+                continue
+            try:
+                self.select(key)
+                while self.status(key)["state"] not in ("ready", "error"):
+                    time.sleep(.5)
+            except KeyError:
+                continue
+        print("Background preparation finished. Reopen the album for updated 3D badges.", flush=True)
+
     def update(self,key,**data):
         with self.lock:
             self.jobs[key] = data
 
     def build(self,key):
         try:
+            if self.portable:
+                self.update(key, state="model")
+                from sharp_volume import build_volume
+                target = self.output / "sharp-walk-v1" / (key + ".glb")
+                build_volume(self.photo(key), key, target, lambda stage: self.update(key, state=stage))
+                self.update(key, state="ready", volume=True)
+                return
             self.update(key,state="checking")
             # Only a digest obtained from the catalogue reaches the remote shell.
             assert re.fullmatch("[a-f0-9]{64}",key)
@@ -139,7 +167,10 @@ class PhotoAlbum:
         except Exception as error:
             detail = getattr(error,"stderr",b"") or b""
             print("Album build:",key[:10],str(error),detail[-1200:].decode(errors="replace"),flush=True)
-            self.update(key,state="error",message="Не удалось подготовить сцену на RTX. Можно повторить.")
+            message = "Could not prepare this photo. See the computer log and retry."
+            if isinstance(error, ValueError):
+                message = str(error)
+            self.update(key, state="error", message=message)
 
 class AlbumPairing:
     """Short-lived local enrollment code; remember only hashes of device cookies."""

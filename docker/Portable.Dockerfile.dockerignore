@@ -1,0 +1,16 @@
+**
+!scripts/
+!scripts/*.py
+!viewer/
+!viewer/dist/
+!viewer/dist/**
+!docs/
+!docs/vendor/
+!docs/vendor/meshopt-encoder.js
+!docs/vendor/LICENSE-meshoptimizer
+!docs/volume-worker.js
+!docs/volume-loader.js
+!docs/volume-material.js
+!vendor-sharp/
+!vendor-sharp/**
+!scripts/splat.cpp

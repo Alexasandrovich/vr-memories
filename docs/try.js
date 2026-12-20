@@ -147,6 +147,7 @@ async function openScene(settings, id, control) {
   player.reset();
   player.setActive(true);
   el('stage').focus({preventScroll:true});
+  if (matchMedia('(max-width: 780px)').matches) el('stage').scrollIntoView({block:'center'});
   status('Drag or use Q/E to turn. Scroll or pinch to move. In VR, use the left stick to walk, right stick to turn and trigger to return.');
 }
 

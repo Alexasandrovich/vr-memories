@@ -14,6 +14,7 @@ import re
 import ssl
 import socket
 import subprocess
+import sys
 import threading
 import time
 from urllib.parse import parse_qs, unquote, urlsplit
@@ -30,9 +31,15 @@ class TLSHTTPServer(ThreadingHTTPServer):
         self.tls_context = context
         super().__init__(address, handler)
 
+    def handle_error(self, request, client_address):
+        # Browsers may close speculative connections or reject our local
+        # certificate before the user accepts it in the active tab.
+        if isinstance(sys.exc_info()[1], (ssl.SSLError, ConnectionError, TimeoutError)):
+            return
+        super().handle_error(request, client_address)
+
     def get_request(self):
         connection, address = super().get_request()
-        print(f'TCP connection from {address[0]}', flush=True)
         connection.settimeout(20)
         # Protocol detection and TLS happen in the request thread. A stalled
         # client must not block acceptance of other connections.
@@ -43,6 +50,7 @@ def make_handler(dist: Path, scene: Path, token: str, album=None, pairing=None):
     dist, scene = dist.resolve(), scene.resolve()
     prefix = f'/{token}/'
     last_xr_sample = None
+    portable = bool(album and album.portable)
 
     class Handler(BaseHTTPRequestHandler):
         protocol_version = 'HTTP/1.1'
@@ -52,12 +60,7 @@ def make_handler(dist: Path, scene: Path, token: str, album=None, pairing=None):
 
         def setup(self):
             if isinstance(self.server, TLSHTTPServer) and self.request.recv(1, socket.MSG_PEEK) == b'\x16':
-                try:
-                    self.request = self.server.tls_context.wrap_socket(self.request, server_side=True)
-                    print(f'TLS ready from {self.client_address[0]}', flush=True)
-                except (OSError, ssl.SSLError) as error:
-                    print(f'TLS failed from {self.client_address[0]}: {getattr(error, "reason", type(error).__name__)}', flush=True)
-                    raise
+                self.request = self.server.tls_context.wrap_socket(self.request, server_side=True)
             super().setup()
 
         def on_mac(self):
@@ -134,6 +137,9 @@ def make_handler(dist: Path, scene: Path, token: str, album=None, pairing=None):
                         return
                     self.payload(json.dumps(state).encode(),'application/json',True)
                     return
+                if portable:
+                    self.send_error(404)
+                    return
                 selected = request.get('scene')
                 if isinstance(selected,str) and selected.startswith('album-') and (
                     not self.album_access() or album is None or album.status(selected[6:]).get('scene') != selected
@@ -166,18 +172,18 @@ def make_handler(dist: Path, scene: Path, token: str, album=None, pairing=None):
         def respond(self, body):
             route = unquote(urlsplit(self.path).path)
             if isinstance(self.server, TLSHTTPServer) and not isinstance(self.connection, ssl.SSLSocket):
-                if not (route.startswith(prefix) or route == prefix[:-1]):
+                if not (route.startswith(prefix) or route == prefix[:-1] or (portable and route == '/')):
                     self.send_error(404)
                     return
-                host, port = self.server.server_address[:2]
+                port = self.server.server_address[1]
                 self.send_response(308)
-                self.send_header('Location', f'https://{host}:{port}{prefix}')
+                self.send_header('Location', f'https://{self.server.public_address}:{port}{prefix}')
                 self.send_header('Content-Length', '0')
                 self.send_header('Connection', 'close')
                 self.end_headers()
                 print(f'HTTP redirected to HTTPS for {self.client_address[0]}', flush=True)
                 return
-            if route == prefix[:-1]:
+            if route == prefix[:-1] or (portable and route == '/'):
                 self.send_response(302)
                 self.send_header('Location', prefix)
                 self.send_header('Content-Length', '0')
@@ -190,6 +196,11 @@ def make_handler(dist: Path, scene: Path, token: str, album=None, pairing=None):
             if '\\' in relative or any(p in ('.', '..') or p.startswith('.') for p in relative.split('/')):
                 self.send_error(404)
                 return
+            if portable and relative == 'index.html':
+                relative = 'album.html'
+            if portable and relative in ('scene.vrmemory', 'rtx.html', 'gaussian-walk.html'):
+                self.send_error(404)
+                return
             if relative == 'album/code':
                 if not self.on_mac() or not pairing or self.headers.get('Sec-Fetch-Site')=='cross-site':
                     self.send_error(403)
@@ -199,6 +210,8 @@ def make_handler(dist: Path, scene: Path, token: str, album=None, pairing=None):
                 return
             if relative.startswith('album/'):
                 if not self.album_access():
+                    if portable and relative == 'album/catalog':
+                        print(f'Pair this browser with code {pairing.local_code()} (valid for 15 minutes).', flush=True)
                     self.send_error(401)
                     return
                 if album is None:
@@ -238,7 +251,10 @@ def make_handler(dist: Path, scene: Path, token: str, album=None, pairing=None):
                     self.wfile.write(data)
                 return
             if relative == 'local-scene.json':
-                data = json.dumps({'available':True,'album':album is not None}).encode()
+                data = json.dumps({
+                    'available': not portable, 'album': album is not None,
+                    'portable': portable, 'previewPort': getattr(self.server, 'preview_port', None)
+                }).encode()
                 self.send_response(200)
                 self.common_headers('application/json', len(data))
                 self.end_headers()
@@ -312,8 +328,9 @@ def make_handler(dist: Path, scene: Path, token: str, album=None, pairing=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--address', required=True, help='Local IPv4 address of this Mac')
-    parser.add_argument('--port', type=int, default=8443)
+    parser.add_argument('--portable', action='store_true', help='Build SHARP scenes locally for headset rendering')
+    parser.add_argument('--address', default=os.getenv('VR_LAN_ADDRESS'), help='Private IPv4 address of the host')
+    parser.add_argument('--port', type=int, default=int(os.getenv('VR_PORT','8443')))
     parser.add_argument('--scene', type=Path, default=ROOT / 'outputs/mountain-memory/scene.vrmemory')
     parser.add_argument('--album', type=Path, help='Local photo folder for the immersive gallery')
     parser.add_argument('--preview-port', type=int, help='Optional HTTP preview on 127.0.0.1 only')
@@ -321,10 +338,18 @@ def main():
     args = parser.parse_args()
     if args.path and not re.fullmatch(r'[a-zA-Z0-9_-]{1,64}', args.path):
         parser.error('--path must contain only letters, digits, underscores or hyphens')
+    if not args.address:
+        parser.error('Set VR_LAN_ADDRESS to the Wi-Fi address of your computer')
+    if args.album and not args.album.is_dir():
+        parser.error('Select an existing photo folder')
     address = ipaddress.IPv4Address(args.address)
     if not address.is_private or address.is_unspecified:
         parser.error('Use the private LAN address of this computer')
-    inspect_bundle(args.scene)
+    if args.portable:
+        if not args.album or args.preview_port:
+            parser.error('Portable mode needs a photo folder and uses one HTTPS port')
+    else:
+        inspect_bundle(args.scene)
     private = ROOT / '.local'
     private.mkdir(mode=0o700, exist_ok=True)
     token_file = private / 'access-token'
@@ -349,12 +374,20 @@ def main():
     album = pairing = None
     if args.album:
         from photo_album import PhotoAlbum, AlbumPairing
-        album = PhotoAlbum(args.album, ROOT / 'outputs')
+        album = PhotoAlbum(args.album, ROOT / 'outputs', portable=args.portable)
         import hashlib
         scope = hashlib.sha256(str(album.folder).encode()).hexdigest()[:16]
         pairing = AlbumPairing(private / f'album-{scope}-devices.json')
     handler = make_handler(ROOT / 'viewer/dist', args.scene, token, album, pairing)
-    server = TLSHTTPServer((str(address), args.port), handler, context)
+    bind = '0.0.0.0' if args.portable else str(address)
+    server = TLSHTTPServer((bind, args.port), handler, context)
+    server.preview_port = args.preview_port
+    server.public_address = str(address)
+    if args.portable:
+        print(f'Open https://{address}:{args.port}/{token}/ in Quest Browser on this Wi-Fi.', flush=True)
+        print(f'Pairing code {pairing.local_code()} (valid for 15 minutes). Keep this window open.', flush=True)
+        if os.getenv('VR_PREPARE_ALL') == '1':
+            threading.Thread(target=album.prepare_all, daemon=True).start()
     preview = None
     if args.preview_port:
         preview = ThreadingHTTPServer(('127.0.0.1', args.preview_port), handler)

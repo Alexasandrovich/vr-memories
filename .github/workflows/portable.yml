@@ -1,0 +1,63 @@
+name: Test and publish the portable SHARP album
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - docker/Portable.Dockerfile*
+      - scripts/**
+      - viewer/dist/**
+      - vendor-sharp/**
+      - docs/volume-*.js
+      - docs/vendor/meshopt-encoder.js
+      - tests/portable_smoke.py
+      - .github/workflows/portable.yml
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  IMAGE: ghcr.io/alexasandrovich/vr-memories-album
+
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: amd64
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -f docker/Portable.Dockerfile -t album:test .
+      - name: Run the complete SHARP pipeline on a public example
+        run: |
+          docker run --rm -v "$PWD/docs/canyon:/photos:ro" \
+            -v "$PWD/tests/portable_smoke.py:/smoke.py:ro" album:test python /smoke.py
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - run: |
+          tag="$IMAGE:portable-$GITHUB_SHA-${{ matrix.arch }}"
+          docker tag album:test "$tag"
+          docker push "$tag"
+
+  publish:
+    needs: verify
+    runs-on: ubuntu-latest
+    steps:
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - run: |
+          docker buildx imagetools create -t "$IMAGE:portable-$GITHUB_SHA" -t "$IMAGE:portable" \
+            "$IMAGE:portable-$GITHUB_SHA-amd64" "$IMAGE:portable-$GITHUB_SHA-arm64"

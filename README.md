@@ -6,6 +6,21 @@
 
 [![The camera pulls back from a child and grandfather, revealing the bicycle, the yard and the edges of the reconstructed photograph.](docs/first-ride/preview.webp)](https://alexasandrovich.github.io/vr-memories/)
 
+## Open your own folder in VR
+
+Use a **Mac or Ubuntu computer with Docker**, a Quest and the same home Wi-Fi. Start with a few JPEG, PNG or WebP photos. For a first run, allow about 8 GB of Docker memory and 10 GB of free disk space. Read the [Apple research terms](vendor-sharp/LICENSE_MODEL) before downloading the model.
+
+1. **Start Docker.** Download [the project ZIP](https://github.com/Alexasandrovich/vr-memories/archive/refs/heads/main.zip) and unzip it. On Mac, open **Start Album.command**. On Ubuntu, open a terminal in the extracted folder and run `bash "Start Album.command"`.
+2. **Choose your photo folder.** The launcher downloads a prebuilt image and prints a private HTTPS address and a six-digit code. Keep the terminal open.
+3. **Put on your Quest.** Open that address in Quest Browser, confirm the local certificate for your address, and choose **Enter VR**. Point at the keypad and pull the trigger to enter the code.
+4. **Pick a photo.** Move a stick and press **A** or **X**. Squeeze either grip to switch photos without leaving VR. The left stick walks, the right stick turns or changes height, and the trigger returns you to the camera.
+
+**The first time you open a photo**, your computer builds a scene with the full Apple SHARP checkpoint. The weights download once (2.81 GB). The first build took about 75–85 seconds per photo on our 16 GB Apple Silicon Mac after download. A **3D** label means the scene is ready. You can [prepare a folder ahead of time](guides/setup.md#prepare-a-folder-ahead-of-time).
+
+**During a walk**, Quest renders both eyes locally. The portable album converts the predicted Gaussians to textured layers and uses the original picture for visible detail. Small steps work best. Large moves can reveal stretched or incomplete areas behind people and at the edges of the photograph.
+
+[Setup, troubleshooting and controls](guides/setup.md) · [NVIDIA rendering on Linux](guides/setup.md#quest-album-with-docker) · [Viewer dependencies and licenses](viewer/README.md)
+
 ### The first ride
 
 My grandfather is teaching me to ride. Up close you can see his fingers around the handlebars. Back away and the bicycle, the parked car and the fence separate in depth. Keep going and you can see where the photograph runs out.
@@ -23,41 +38,15 @@ Apple SHARP reconstructs one 3D scene from the picture. The film takes a camera 
 
 **Walk the bicycle lesson in Quest 2.** Open the demo in Quest Browser, choose **Walk here**, then **Enter VR**. The headset downloads the prepared 26 MiB scene once. Both eyes, head movement and the sticks work locally from then on. In a timed sideways walk on a physical Quest 2 the bicycle scene ran at about 90 frames/s, at 1612 × 1774 pixels per eye with 4× multisampling. The headset compositor occasionally repeated a frame. Newly uploaded SHARP scenes use the Gaussian viewer.
 
-## Run with Docker
+### Just want the web demo?
 
-### Quest 2 with a Linux NVIDIA host
-
-Start the prebuilt album image on the GPU computer. Replace the photo folder with your own.
-
-```sh
-docker run --rm --init --gpus all --network host \
-  -v "$HOME/Pictures:/photos:ro" -v vr-models:/app/models \
-  -v vr-scenes:/app/outputs -v vr-pairing:/app/.local \
-  ghcr.io/alexasandrovich/vr-memories-album:latest
-```
-
-Open the HTTPS address printed by the server in Quest Browser. Pair with the code from the host, select a photo and explore it in the browser. Enter VR to continue from that spot. The GPU renders both eyes and the headset uses the latest head pose between arriving stereo frames. A nearby GPU and a low-latency network matter for walking. [GPU requirements, pairing and Compose setup](guides/setup.md#quest-album-with-docker)
-
-### Web viewer on Mac, Windows or Linux
-
-Start the prebuilt viewer:
+Open [the public demo](https://alexasandrovich.github.io/vr-memories/) or run its prebuilt image on Mac, Windows or Linux and visit [localhost:7860](http://localhost:7860).
 
 ```sh
 docker run --rm -p 127.0.0.1:7860:7860 ghcr.io/alexasandrovich/vr-memories:latest
 ```
 
-Open [localhost:7860](http://localhost:7860). The web image supports AMD64 and ARM64. From a repository clone, `docker compose up -d --pull always` starts the same image in the background. To use it on a headset over Wi-Fi, enable the [HTTPS endpoint](guides/setup.md#web-demo-in-quest-over-wi-fi).
-
-
-## Your album in Quest
-
-1. **Pick a memory.** Point at a thumbnail and pull the trigger, or browse with a stick and select with A or X. Your GPU reconstructs the photo with Apple SHARP and saves the scene for your next visit.
-2. **Move closer.** Lean or use the sticks. Prepared walk volumes render on the headset. For a SHARP stream the GPU renders a separate view for each eye and the headset responds to head motion between arriving frames.
-3. **Choose the next photo.** Squeeze either grip to return to the album. Select the next thumbnail and continue in the same VR session.
-
-A single photograph captures only the surfaces the camera could see. Nearby viewpoints reveal depth. Larger steps can uncover gaps at foreground edges.
-
-Run the full album on one Linux NVIDIA host with Docker, or use the original Mac and SSH setup. [Setup and controls](guides/setup.md) · [Apple SHARP](https://github.com/apple-aiml-research/ml-sharp) · [Viewer dependencies and licenses](viewer/README.md)
+The public upload page offers the shared SHARP service and, on supported desktops, on-device WebGPU processing. Use the private launcher above for a folder of photos. [Web demo over Wi-Fi](guides/setup.md#web-demo-in-quest-over-wi-fi)
 
 ### Research model
 

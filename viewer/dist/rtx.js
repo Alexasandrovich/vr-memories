@@ -5,6 +5,7 @@ import * as T from 'three';
 import {moveHorizontal, navigate} from './walking.js';
 
 const $=id=>document.getElementById(id);
+const portable=document.body.dataset.portable==='true';
 let sceneName=document.body.dataset.scene || 'mountain-memory';
 let previewWidth=Number(document.body.dataset.width || 1182);
 let previewHeight=Number(document.body.dataset.height || 664);
@@ -227,14 +228,25 @@ const gallery=new PhotoGallery((photo,job)=>{
   alignToPhoto(next);
   previewSelected=!renderer.xr.isPresenting;
   switchScene({volume:next,scene:'volume-'+photo.id,width:previewWidth,height:previewHeight,fov:next.pose.fov,title:photo.name});
-  $('status').textContent='Готово · объём загружен в шлем';
+  if(portable){
+    $('welcome').hidden=true;
+    $('walk-controls').hidden=false;
+    const image=next.group.userData.textures.at(-1).image;
+    stage.style.aspectRatio=image.width+'/'+image.height;
+    stage.style.width='min(100%, '+(72*image.width/image.height)+'vh)';
+    stage.style.justifySelf='center';
+    resize();
+  }
+  $('status').textContent='Scene ready · rendered on this device';
   $('enter').disabled=!xrAvailable;
 });
 fetch('./local-scene.json').then(r=>r.json()).then(config=>{
   albumAvailable=!!config.album;
+  gallery.pairingHint=config.portable?'Use the latest code in the terminal on your computer.'
+    :'On the host, open http://127.0.0.1:'+(config.previewPort||8765)+'/vr/album/code';
   if($('photos'))$('photos').hidden=!albumAvailable;
   if(albumAvailable&&!previewSelected&&renderer.xr.isPresenting&&!gallery.visible)gallery.open(true);
-}).catch(()=>{});
+}).catch(()=>{$('status').textContent='Cannot connect to the album. Reload to try again.';});
 if($('photos'))$('photos').onclick=()=>gallery.open(renderer.xr.isPresenting);
 function frame(time,xrFrame){
  presentFrame(time);
@@ -295,10 +307,10 @@ function frame(time,xrFrame){
      xrStats=[Math.round(callbacks/seconds),Math.round(shown/seconds),Math.round(lastDelay),p95(displayGaps),p95(pairGaps)];
    }
    if(volume){
-     lastMetrics=(xrFrame?'VR':'Окно')+' · объём '+Math.round(callbacks/seconds)+' кадров/с';
+     lastMetrics=(xrFrame?'VR':'Preview')+' · '+Math.round(callbacks/seconds)+' fps';
      if(xrFrame && xrFrame.session.visibilityState==='visible')lastVR=lastMetrics;
    }
-   $('stats').textContent=xrFrame||!lastVR?lastMetrics:lastMetrics+' · Последний '+lastVR;
+   if(!portable||volume)$('stats').textContent=xrFrame||!lastVR?lastMetrics:lastMetrics+' · Last '+lastVR;
    callbacks=shown=0;displayGaps.length=pairGaps.length=0;elapsedAt=time;
  }
 }
@@ -320,9 +332,10 @@ $('enter').onclick=async()=>{let session;try{session=await navigator.xr.requestS
    session.updateTargetFrameRate(90).catch(()=>{});
  renderer.xr.getReferenceSpace().addEventListener('reset',()=>{recenter();gallery.place=true;});}catch(e){await session?.end().catch(()=>{});$('status').textContent=e.message;}};
 try{
- if(typeof VideoDecoder==='undefined')throw Error('Браузер не поддерживает аппаратное декодирование WebCodecs');
- $('status').textContent='Запрашиваю первую стереопару…';
- enabled=true;renderer.setAnimationLoop(frame);frame(performance.now(),null);
+ if(!portable&&typeof VideoDecoder==='undefined')throw Error('Браузер не поддерживает аппаратное декодирование WebCodecs');
+ $('status').textContent=portable?'Choose a photo or enter VR to start.':'Запрашиваю первую стереопару…';
+ enabled=!portable;renderer.setAnimationLoop(frame);frame(performance.now(),null);
  xrAvailable=!!navigator.xr && await navigator.xr.isSessionSupported('immersive-vr');
  $('enter').disabled=!xrAvailable;
+ if(portable&&!xrAvailable)$('enter').hidden=true;
 }catch(e){$('status').textContent=e.message;}

@@ -1,6 +1,59 @@
 # Run your own album
 
-The reference installation uses a Mac, a Linux RTX 4060 Ti with 16 GB of VRAM, and a Quest 2 on the Mac’s Wi-Fi. The GPU handles SHARP reconstruction and stereo rendering. The Mac serves HTTPS and forwards the selected photo and camera requests over SSH.
+## One computer and a Quest
+
+Use the **Start Album.command** launcher for your own folder. It works with Docker Desktop on Mac and Docker Engine on Ubuntu. The CPU runs Apple SHARP once per photograph. The headset handles the walk. Your selected folder is mounted read-only and photos stay on your own devices.
+
+### First run
+
+1. Install [Docker Desktop for Mac](https://docs.docker.com/desktop/setup/install/mac-install/) or [Docker Engine for Ubuntu](https://docs.docker.com/engine/install/ubuntu/). Start Docker. Allow about 8 GB of memory for Docker and 10 GB of disk space plus room for scenes. A 16 GB computer is a good starting point.
+2. [Download the ZIP](https://github.com/Alexasandrovich/vr-memories/archive/refs/heads/main.zip) and extract it. Open **Start Album.command** on Mac. On Ubuntu, right-click the extracted folder, open a terminal there and run the command below. It also works in Mac Terminal if Finder cannot open the launcher.
+
+```sh
+bash "Start Album.command"
+```
+
+3. Choose a folder. On a headless machine, pass an absolute path, for example `bash "Start Album.command" "$HOME/Pictures/Day trip"`. JPEG, PNG and WebP files in subfolders are included. Export HEIC photos to JPEG first. Start with two or three pictures.
+4. Keep the launcher running. The terminal prints the **HTTPS address** and **pairing code**. On the Quest, connect to the same Wi-Fi and enter the full address in Quest Browser. Check that the address matches the terminal before continuing through the local certificate prompt. Choose **Enter VR**. Use the controller ray and trigger to enter six digits. Each new browser needs its own code. Reopen the album for a fresh code in the terminal if the previous one expired or was used.
+5. Choose a thumbnail with the trigger or use the stick and **A/X**. Look for the **3D** badge on cached photos. To preview on the computer, open the same address and choose **Choose photo**. In the preview use WASD and drag to turn. On a headset, **Enter VR** continues from your selected photo.
+6. Press **Ctrl+C** in the terminal to stop. Run the launcher again to choose a different folder. Docker volumes retain the checkpoint and cached scenes. Each folder has its own paired devices. To update the launcher download the latest ZIP, then run `docker pull ghcr.io/alexasandrovich/vr-memories-album:portable`.
+
+### Controls
+
+| In Quest | Action |
+| --- | --- |
+| Either grip | Open the album or return to your walk |
+| Stick and A or X | Browse across pages and choose an image |
+| Point and pull the trigger | Type the pairing code or select a thumbnail |
+| Left stick | Walk |
+| Right stick | Turn or change height |
+| Trigger during a walk | Return to the camera |
+
+### Prepare a folder ahead of time
+
+Run this from the extracted folder. The computer builds the photos one at a time. Reopen the album to refresh the **3D** badges. Any selected photo can be viewed as soon as its scene is ready. You can stop and restart this command to resume.
+
+```sh
+VR_PREPARE_ALL=1 bash "Start Album.command" "$HOME/Pictures/Day trip"
+```
+
+The first run downloads the original [Apple SHARP research checkpoint](../vendor-sharp/LICENSE_MODEL) from the project's release and checks its SHA-256. Internet access is needed for the initial image and weights. Cached walks work offline on the same LAN. A scene includes a photographic texture. Treat the Docker volume `vr-sharp-scenes` as private.
+
+### If something goes wrong
+
+| Symptom | What to check |
+| --- | --- |
+| The launcher closes immediately | Run it from Terminal to read the error. Check `docker info` and that Docker can read the selected folder. |
+| The headset cannot connect | Use the address printed by the launcher. Guest Wi-Fi often blocks device-to-device access. Allow inbound TCP 8443 on your private network. |
+| VPN, several network adapters or port already in use | Run `VR_LAN_ADDRESS=192.168.1.20 VR_PORT=8444 bash "Start Album.command"` with the computer’s Wi-Fi address and a free port. |
+| No Enter VR button | Open the HTTPS address in the headset’s own browser. A desktop browser usually only offers the preview. |
+| The folder looks empty | Check the file types, folder access and hidden folders. Add a JPEG and reopen the album with the grip. |
+| Preparation stops | Check the terminal, free space and the Docker memory limit. If the checkpoint download failed, restore Internet access and choose **Retry**. |
+| The shared web processor times out | Check access to Hugging Face. The private Docker album runs independently of that service. |
+
+## Other ways to run VR Memories
+
+The steps below are separate alternatives. The web demo has the public examples. The NVIDIA version can stream full Gaussian splats from Linux. The original two-computer setup uses a Mac as a front end for a Linux GPU over SSH.
 
 ## Try the demo locally
 

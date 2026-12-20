@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>VR Memories · My album</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="./style.css">
+  <script type="importmap">{"imports":{"three":"./vendor/three.module.js"}}</script>
+  <style>
+    h1 {overflow-wrap:anywhere;font-size:clamp(30px,4vw,48px)}
+    #stage {aspect-ratio:4/3;min-height:0;align-self:center;touch-action:none}
+    #stage canvas {display:block}
+    .workspace {grid-template-columns:minmax(0,1fr) 300px}
+    #welcome {position:absolute;inset:0;display:grid;place-content:center;text-align:center;padding:24px;color:#c7af8b}
+    #welcome strong {font:normal clamp(22px,3vw,40px) Georgia,serif}
+    #welcome p {max-width:38ch;color:#aaa99f}
+    aside button {justify-content:center}
+    #stats {font-variant-numeric:tabular-nums}
+    #status {font-size:14px;min-height:0}
+    .album-dialog {margin:auto;max-height:92dvh;width:min(94vw,1120px,145dvh)}
+    .steps {display:grid;grid-template-columns:1fr 1fr;gap:8px}
+    .steps button {margin:0}
+    @media(max-width:780px){.workspace{grid-template-columns:1fr}aside{padding:10px 0}}
+  </style>
+</head>
+<body data-portable="true">
+<main>
+  <header><span class="brand">VR Memories</span><span>Private album</span></header>
+  <h1>My photographs</h1>
+  <section class="workspace">
+    <div id="stage" aria-label="Photograph preview">
+      <div id="welcome"><strong>Step into a photograph</strong><p>Open your album here or put on your headset and choose a photo in VR.</p></div>
+    </div>
+    <aside>
+      <button id="enter" disabled>Enter VR</button>
+      <button id="photos" hidden>Choose photo</button>
+      <p id="status" role="status">Connecting to your album…</p>
+      <p>In VR, squeeze either grip to open your album. Use a stick and A or X to select a photo. Point and pull the trigger to enter your pairing code.</p>
+      <p>Walk with the left stick. Turn or change height with the right. Pull the trigger to return to the camera.</p>
+      <div id="walk-controls" hidden>
+        <div class="steps">
+          <button class="secondary" data-dx="-1">Left</button><button class="secondary" data-dx="1">Right</button>
+          <button class="secondary" data-dz="1">Forward</button><button class="secondary" data-dz="-1">Back</button>
+        </div>
+        <button id="center" class="secondary">Return to camera</button>
+        <p>Use WASD to move and drag to look around.</p>
+      </div>
+      <p id="stats"></p>
+    </aside>
+  </section>
+</main>
+<script type="module" src="./rtx.js"></script>
+</body></html>
