@@ -10,7 +10,13 @@
 
 Use a **Mac or Ubuntu computer with Docker**, a Quest and the same home Wi-Fi. Start with a few JPEG, PNG or WebP photos. For a first run, allow about 8 GB of Docker memory and 10 GB of free disk space. Read the [Apple research terms](vendor-sharp/LICENSE_MODEL) before downloading the model.
 
-1. **Start Docker.** Download [the project ZIP](https://github.com/Alexasandrovich/vr-memories/archive/refs/heads/main.zip) and unzip it. On Mac, open **Start Album.command**. On Ubuntu, open a terminal in the extracted folder and run `bash "Start Album.command"`.
+1. **Start Docker.** In Terminal, download the small [launcher](https://github.com/Alexasandrovich/vr-memories/blob/main/Start%20Album.command) and run it. You only need this file.
+
+   ```sh
+   curl -fL https://raw.githubusercontent.com/Alexasandrovich/vr-memories/main/Start%20Album.command -o "Start Album.command"
+   bash "Start Album.command"
+   ```
+
 2. **Choose your photo folder.** The launcher downloads a prebuilt image and prints a private HTTPS address and a six-digit code. Keep the terminal open.
 3. **Put on your Quest.** Open that address in Quest Browser, confirm the local certificate for your address, and choose **Enter VR**. Point at the keypad and pull the trigger to enter the code.
 4. **Pick a photo.** Move a stick and press **A** or **X**. Squeeze either grip to switch photos without leaving VR. The left stick walks, the right stick turns or changes height, and the trigger returns you to the camera.

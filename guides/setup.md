@@ -16,7 +16,7 @@ bash "Start Album.command"
 3. Choose a folder. On a headless machine, pass an absolute path, for example `bash "Start Album.command" "$HOME/Pictures/Day trip"`. JPEG, PNG and WebP files in subfolders are included. Export HEIC photos to JPEG first. Start with two or three pictures.
 4. Keep the launcher running. The terminal prints the **HTTPS address** and **pairing code**. On the Quest, connect to the same Wi-Fi and enter the full address in Quest Browser. Check that the address matches the terminal before continuing through the local certificate prompt. Choose **Enter VR**. Use the controller ray and trigger to enter six digits. Each new browser needs its own code. Reopen the album for a fresh code in the terminal if the previous one expired or was used.
 5. Choose a thumbnail with the trigger or use the stick and **A/X**. Look for the **3D** badge on cached photos. To preview on the computer, open the same address and choose **Choose photo**. In the preview use WASD and drag to turn. On a headset, **Enter VR** continues from your selected photo.
-6. Press **Ctrl+C** in the terminal to stop. Run the launcher again to choose a different folder. Docker volumes retain the checkpoint and cached scenes. Each folder has its own paired devices. To update the launcher download the latest ZIP, then run `docker pull ghcr.io/alexasandrovich/vr-memories-album:portable`.
+6. Press **Ctrl+C** in the terminal to stop. Run the launcher again to choose a different folder. Docker volumes retain the checkpoint and cached scenes. Each folder has its own paired devices. To update the launcher download the latest copy from the README, then run `docker pull ghcr.io/alexasandrovich/vr-memories-album:portable`.
 
 ### Controls
 
@@ -31,7 +31,7 @@ bash "Start Album.command"
 
 ### Prepare a folder ahead of time
 
-Run this from the extracted folder. The computer builds the photos one at a time. Reopen the album to refresh the **3D** badges. Any selected photo can be viewed as soon as its scene is ready. You can stop and restart this command to resume.
+Run this in the folder containing the launcher. The computer builds the photos one at a time. Reopen the album to refresh the **3D** badges. Any selected photo can be viewed as soon as its scene is ready. You can stop and restart this command to resume.
 
 ```sh
 VR_PREPARE_ALL=1 bash "Start Album.command" "$HOME/Pictures/Day trip"

@@ -44,7 +44,7 @@ port="${VR_PORT:-8443}"
 if command -v sha256sum >/dev/null; then
     scope=$(printf '%s' "$folder" | sha256sum | cut -c1-16)
 else
-    scope=$(printf '%s' "$folder" | shasum -a 256 | cut -c1-16)
+    scope=$(printf '%s' "$folder" | LC_ALL=C shasum -a 256 | cut -c1-16)
 fi
 image="${VR_ALBUM_IMAGE:-ghcr.io/alexasandrovich/vr-memories-album:portable}"
 if ! docker image inspect "$image" >/dev/null 2>&1; then
