@@ -1,0 +1,25 @@
+name: Check album launcher
+on:
+  push:
+    paths:
+      - Start Album.command
+      - tests/test_launcher.py
+      - .github/workflows/launcher.yml
+  pull_request:
+    paths:
+      - Start Album.command
+      - tests/test_launcher.py
+      - .github/workflows/launcher.yml
+permissions:
+  contents: read
+
+jobs:
+  launcher:
+    strategy:
+      matrix:
+        os: [macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash -n "Start Album.command"
+      - run: python3 tests/test_launcher.py -v

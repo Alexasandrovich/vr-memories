@@ -2,11 +2,11 @@
 
 ## One computer and a Quest
 
-Use the **Start Album.command** launcher for your own folder. It works with Docker Desktop on Mac and Docker Engine on Ubuntu. The CPU runs Apple SHARP once per photograph. The headset handles the walk. Your selected folder is mounted read-only and photos stay on your own devices.
+Use the **Start Album.command** launcher for your own folder. It works with Docker Desktop on Mac and Docker Engine on Ubuntu. Your computer runs Apple SHARP once per photograph. The headset handles the walk. Your selected folder is mounted read-only and photos stay on your own devices.
 
 ### First run
 
-1. Install [Docker Desktop for Mac](https://docs.docker.com/desktop/setup/install/mac-install/) or [Docker Engine for Ubuntu](https://docs.docker.com/engine/install/ubuntu/). Start Docker. Allow about 8 GB of memory for Docker and 10 GB of disk space plus room for scenes. A 16 GB computer is a good starting point.
+1. Install [Docker Desktop for Mac](https://docs.docker.com/desktop/setup/install/mac-install/) or [Docker Engine for Ubuntu](https://docs.docker.com/engine/install/ubuntu/). Start Docker. Allow about 8 GB of memory for Docker and 10 GB of disk space plus room for scenes. With the larger CUDA image, allow 20 GB plus room for scenes. A 16 GB computer is a good starting point.
 2. [Download the ZIP](https://github.com/Alexasandrovich/vr-memories/archive/refs/heads/main.zip) and extract it. Open **Start Album.command** on Mac. On Ubuntu, right-click the extracted folder, open a terminal there and run the command below. It also works in Mac Terminal if Finder cannot open the launcher.
 
 ```sh
@@ -16,7 +16,7 @@ bash "Start Album.command"
 3. Choose a folder. On a headless machine, pass an absolute path, for example `bash "Start Album.command" "$HOME/Pictures/Day trip"`. JPEG, PNG and WebP files in subfolders are included. Export HEIC photos to JPEG first. Start with two or three pictures.
 4. Keep the launcher running. The terminal prints the **HTTPS address** and **pairing code**. On the Quest, connect to the same Wi-Fi and enter the full address in Quest Browser. Check that the address matches the terminal before continuing through the local certificate prompt. Choose **Enter VR**. Use the controller ray and trigger to enter six digits. Each new browser needs its own code. Reopen the album for a fresh code in the terminal if the previous one expired or was used.
 5. Choose a thumbnail with the trigger or use the stick and **A/X**. Look for the **3D** badge on cached photos. To preview on the computer, open the same address and choose **Choose photo**. In the preview use WASD and drag to turn. On a headset, **Enter VR** continues from your selected photo.
-6. Press **Ctrl+C** in the terminal to stop. Run the launcher again to choose a different folder. Docker volumes retain the checkpoint and cached scenes. Each folder has its own paired devices. To update the launcher download the latest copy from the README, then run `docker pull ghcr.io/alexasandrovich/vr-memories-album:portable`.
+6. Press **Ctrl+C** in the terminal to stop. Run the launcher again to choose a different folder. Docker volumes retain the checkpoint and cached scenes. Each folder has its own paired devices. To update the launcher download the latest copy from the README, then run `docker pull ghcr.io/alexasandrovich/vr-memories-album:portable` (use `:portable-cuda` for NVIDIA).
 
 ### Controls
 
@@ -29,9 +29,29 @@ bash "Start Album.command"
 | Right stick | Turn or change height |
 | Trigger during a walk | Return to the camera |
 
+### Hardware selection
+
+Run the same launcher everywhere. The terminal shows the actual device list, RAM available to Docker and worker count. The first run may download an image and a local runtime. After startup, look for **Backend**.
+
+| Backend | What happens |
+| --- | --- |
+| `cuda:0, cuda:1` or similar | On Linux x86-64, a compatible NVIDIA driver and [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html) let Docker run the CUDA image. The launcher checks CUDA inside Docker. Each selected GPU builds one photo at a time. |
+| `mps` | On a compatible Apple Silicon Mac with 16 GiB or more, the launcher sets up a native Metal helper in `~/Library/Caches/VR Memories/metal-v1`. It uses a checksum-verified uv installer, an isolated Python environment and SHARP code from the album image. The helper processes numerical arrays in a temporary local folder and releases GPU memory after each photo. |
+| `cpu` | Works without GPU drivers. The launcher also uses this path if acceleration is unavailable. The album respects the Docker CPU quota and uses up to six PyTorch threads per worker. |
+
+The launcher skips GPUs with less than 8 GiB of free VRAM at startup and limits concurrency according to Docker memory (one worker per 5 GiB, minimum one). These are scheduling thresholds. A large photo or another GPU workload can still exhaust memory. If accelerated inference fails, the album retries that photo on CPU and disables the failed device for the session. Restart the launcher to check the cards again.
+
+The default is `VR_BACKEND=auto`. To stay entirely inside Docker, use the CPU command below. You can also request `cuda` or `mps` with the same CPU fallback.
+
+```sh
+VR_BACKEND=cpu bash "Start Album.command" "$HOME/Pictures"
+```
+
+All backends prepare the same two-layer walk using the full FP32 model. Floating-point results may differ slightly. The Quest still renders both eyes locally. Changing backend reuses the same scene cache. Metal keeps a Mac copy of the checkpoint and imports existing Docker weights when available.
+
 ### Prepare a folder ahead of time
 
-Run this in the folder containing the launcher. The computer builds the photos one at a time. Reopen the album to refresh the **3D** badges. Any selected photo can be viewed as soon as its scene is ready. You can stop and restart this command to resume.
+Run this in the folder containing the launcher. Each worker prepares one photo at a time. With multiple selected GPUs, several photos can finish in parallel. Reopen the album to refresh the **3D** badges. Any selected photo can be viewed as soon as its scene is ready. You can stop and restart this command to resume.
 
 ```sh
 VR_PREPARE_ALL=1 bash "Start Album.command" "$HOME/Pictures/Day trip"

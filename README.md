@@ -8,7 +8,7 @@
 
 ## Open your own folder in VR
 
-Use a **Mac or Ubuntu computer with Docker**, a Quest and the same home Wi-Fi. Start with a few JPEG, PNG or WebP photos. For a first run, allow about 8 GB of Docker memory and 10 GB of free disk space. Read the [Apple research terms](vendor-sharp/LICENSE_MODEL) before downloading the model.
+Use a **Mac or Ubuntu computer with Docker**, a Quest and the same home Wi-Fi. Start with a few JPEG, PNG or WebP photos. For a first run, allow about 8 GB of Docker memory and 10 GB of free disk space (20 GB with CUDA). Read the [Apple research terms](vendor-sharp/LICENSE_MODEL) before downloading the model.
 
 1. **Start Docker.** In Terminal, download the small [launcher](https://github.com/Alexasandrovich/vr-memories/blob/main/Start%20Album.command) and run it. You only need this file.
 
@@ -21,7 +21,9 @@ Use a **Mac or Ubuntu computer with Docker**, a Quest and the same home Wi-Fi. S
 3. **Put on your Quest.** Open that address in Quest Browser, confirm the local certificate for your address, and choose **Enter VR**. Point at the keypad and pull the trigger to enter the code.
 4. **Pick a photo.** Move a stick and press **A** or **X**. Squeeze either grip to switch photos without leaving VR. The left stick walks, the right stick turns or changes height, and the trigger returns you to the camera.
 
-**The first time you open a photo**, your computer builds a scene with the full Apple SHARP checkpoint. The weights download once (2.81 GB). The first build took about 75–85 seconds per photo on our 16 GB Apple Silicon Mac after download. A **3D** label means the scene is ready. You can [prepare a folder ahead of time](guides/setup.md#prepare-a-folder-ahead-of-time).
+**Hardware is selected automatically.** The launcher prints the backend, memory and worker count. On Linux it can prepare different photos on different NVIDIA cards. On a compatible Apple Silicon Mac with 16 GB or more it sets up a private Python helper for Metal. CPU fallback uses the same full SHARP model. [How hardware selection works](guides/setup.md#hardware-selection)
+
+**The first time you open a photo**, your computer builds a scene with the full Apple SHARP checkpoint. The weights download once (2.81 GB). Once the weights were cached, the canyon example took 37 seconds to prepare with Metal on a 16 GB M1 Pro. Other photos and machines will vary. A **3D** label means the scene is ready. You can [prepare a folder ahead of time](guides/setup.md#prepare-a-folder-ahead-of-time).
 
 **During a walk**, Quest renders both eyes locally. The portable album converts the predicted Gaussians to textured layers and uses the original picture for visible detail. Small steps work best. Large moves can reveal stretched or incomplete areas behind people and at the edges of the photograph.
 
